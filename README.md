@@ -22,8 +22,9 @@ python -m pip install -r backend\requirements.txt
 ```
 
 The existing `backend/.env` is intentionally preserved. For a fresh checkout,
-copy `backend/.env.example` to `backend/.env` and set the values appropriate to
-your environment. Do not commit `.env` files or real credentials.
+copy `backend/.env.example` to `backend/.env` and set `HINDSIGHT_API_KEY` and
+`HINDSIGHT_BASE_URL`; `HINDSIGHT_BANK_ID` defaults to the existing
+`recall-platform-oncall` bank. Do not commit `.env` files or real credentials.
 
 Start the API from the backend directory:
 
@@ -63,6 +64,8 @@ Open the URL printed by Vite (by default <http://localhost:5173>).
 ## Configuration and scope
 
 Backend settings are read from environment variables, with `backend/.env`
-loaded when the API is run from the backend directory. Hindsight Cloud settings
-are placeholders for future integration; no Hindsight calls or Groq integration
-are implemented. Groq is intentionally not configured by the application.
+loaded by the Hindsight service regardless of the current working directory.
+The Hindsight service provides incident retention, recall, reflection, memory
+listing, and health checks. Only engineer-confirmed successful fixes are
+retained as successful resolutions. Groq is intentionally not configured by
+the application.
