@@ -4,7 +4,6 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
-from urllib.parse import quote
 
 from app.services.provider_interface import (
     HistoricalEvidence,
@@ -134,12 +133,16 @@ def extract_historical_evidence(
     """Convert accepted Hindsight memories and source facts to evidence records."""
     records: list[tuple[str, Mapping[str, Any]]] = []
     for memory in memories:
-        memory_id = str(
-            memory.get("id")
-            or memory.get("document_id")
-            or memory.get("memory_id")
-            or "unknown"
+        memory_id = next(
+            (
+                str(memory[key]).strip()
+                for key in ("id", "document_id", "memory_id")
+                if memory.get(key) is not None and str(memory[key]).strip()
+            ),
+            "",
         )
+        if not memory_id:
+            continue
         records.append((memory_id, memory))
     for fact_id, fact in (source_facts or {}).items():
         if isinstance(fact, Mapping):
@@ -154,12 +157,16 @@ def extract_historical_evidence(
         payload = _decode_payload(record)
         metadata = record.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
+        source_uri = record.get("source_uri") or record.get("source_reference")
+        if not isinstance(source_uri, str):
+            source_uri = metadata.get("source_uri")
+        if not isinstance(source_uri, str):
+            source_uri = ""
         record_type = str(
             payload.get("record_type")
             or metadata.get("record_type")
             or ""
         ) or None
-        source_uri = f"hindsight://memory/{quote(source_id, safe='')}"
         text = str(record.get("text") or record.get("content") or "")
         incident_payload = payload.get("incident")
         incident_payload = (

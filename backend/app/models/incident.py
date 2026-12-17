@@ -100,6 +100,8 @@ class Incident(Base):
     recent_deployment: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    deployment_id: Mapped[str | None] = mapped_column(String(200))
+    deployment_context: Mapped[str | None] = mapped_column(Text)
     status: Mapped[IncidentStatus] = mapped_column(
         enum_column(IncidentStatus, "incident_status"),
         nullable=False,
@@ -280,6 +282,17 @@ class HindsightSubmission(Base):
     followup_investigation_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("investigations.id", ondelete="RESTRICT")
     )
+
+
+class SeedMemoryReceipt(Base):
+    __tablename__ = "seed_memory_receipts"
+
+    document_id: Mapped[str] = mapped_column(String(300), primary_key=True)
+    incident_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    memory_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    retention_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    retention_error: Mapped[str | None] = mapped_column(Text)
+    retention_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class IncidentTimelineEvent(Base):

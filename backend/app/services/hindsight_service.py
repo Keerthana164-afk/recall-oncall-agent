@@ -8,6 +8,7 @@ from datetime import date, datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from aiohttp import ClientError
 from dotenv import load_dotenv
@@ -121,6 +122,8 @@ def _plain_value(value: Any) -> Any:
         return value.value
     if isinstance(value, (datetime, date)):
         return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
     return value
 
 
@@ -153,6 +156,8 @@ def _incident_payload(incident: Any) -> dict[str, Any]:
         "severity",
         "logs",
         "recent_deployment",
+        "deployment_id",
+        "deployment_context",
         "status",
         "created_at",
         "resolved_at",
@@ -227,18 +232,25 @@ def retain_incident(incident: Any) -> dict[str, Any]:
     incident_id = _required_text(incident, "incident_id")
     service_name = _required_text(incident, "service_name")
     content = json.dumps(_incident_payload(incident), sort_keys=True, default=_json_default)
+    synthetic = str(_value(incident, "description") or "").startswith("[SYNTHETIC]")
     response = _call_sdk(
         _get_client().retain,
         bank_id=_get_bank_id(),
         content=content,
-        context=f"Production incident record for service {service_name}.",
+        context=(
+            f"Synthetic demonstration incident record for service {service_name}."
+            if synthetic
+            else f"Production incident record for service {service_name}."
+        ),
         document_id=incident_id,
         metadata={
             "incident_id": incident_id,
             "service_name": service_name,
             "record_type": "incident",
+            "synthetic": str(synthetic).lower(),
         },
-        tags=["recall", "incident"],
+        tags=["recall", "incident", *(["synthetic"] if synthetic else [])],
+        update_mode="replace",
         bank_operation=True,
     )
     return _retain_result(response)
@@ -281,6 +293,7 @@ def retain_successful_fix(
 
     incident_id = _required_text(incident, "incident_id")
     service_name = _required_text(incident, "service_name")
+    synthetic = str(_value(incident, "description") or "").startswith("[SYNTHETIC]")
     payload = {
         "record_type": "engineer_confirmed_successful_fix",
         "incident": _incident_payload(incident),
@@ -300,7 +313,11 @@ def retain_successful_fix(
         _get_client().retain,
         bank_id=_get_bank_id(),
         content=json.dumps(payload, sort_keys=True, default=_json_default),
-        context=f"Engineer-confirmed successful resolution for service {service_name}.",
+        context=(
+            f"Synthetic engineer-confirmed successful resolution for service {service_name}."
+            if synthetic
+            else f"Engineer-confirmed successful resolution for service {service_name}."
+        ),
         document_id=_fix_document_id(incident, fix_attempt, "succeeded"),
         metadata={
             "incident_id": incident_id,
@@ -308,8 +325,15 @@ def retain_successful_fix(
             "record_type": "successful_fix",
             "confirmed_by": confirmed_by,
             "fix_attempt_id": str(fix_attempt_id),
+            "synthetic": str(synthetic).lower(),
         },
-        tags=["recall", "incident", "successful-fix", "engineer-confirmed"],
+        tags=[
+            "recall",
+            "incident",
+            "successful-fix",
+            "engineer-confirmed",
+            *(["synthetic"] if synthetic else []),
+        ],
         update_mode="replace",
         bank_operation=True,
     )
@@ -329,6 +353,7 @@ def retain_failed_fix(
     failure_reason = _required_text(fix_attempt, "outcome")
     incident_id = _required_text(incident, "incident_id")
     service_name = _required_text(incident, "service_name")
+    synthetic = str(_value(incident, "description") or "").startswith("[SYNTHETIC]")
     if engineer_feedback is not None and (
         _plain_value(_value(engineer_feedback, "feedback_type"))
         != "fix_failed"
@@ -353,15 +378,20 @@ def retain_failed_fix(
         _get_client().retain,
         bank_id=_get_bank_id(),
         content=json.dumps(payload, sort_keys=True, default=_json_default),
-        context=f"Unsuccessful troubleshooting attempt for service {service_name}.",
+        context=(
+            f"Synthetic unsuccessful troubleshooting attempt for service {service_name}."
+            if synthetic
+            else f"Unsuccessful troubleshooting attempt for service {service_name}."
+        ),
         document_id=_fix_document_id(incident, fix_attempt, "failed"),
         metadata={
             "incident_id": incident_id,
             "service_name": service_name,
             "record_type": "failed_fix",
             "fix_attempt_id": str(_value(fix_attempt, "id")),
+            "synthetic": str(synthetic).lower(),
         },
-        tags=["recall", "incident", "failed-fix"],
+        tags=["recall", "incident", "failed-fix", *(["synthetic"] if synthetic else [])],
         update_mode="replace",
         bank_operation=True,
     )

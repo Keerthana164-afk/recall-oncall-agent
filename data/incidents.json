@@ -1,0 +1,797 @@
+{
+  "dataset": "RECALL synthetic incident learning progression",
+  "synthetic": true,
+  "notice": "All incidents, deployments, logs, engineer identities, confirmations, causes, and outcomes in this file are fabricated for demonstration and testing. They are not real production records.",
+  "incidents": [
+    {
+      "incident_id": "SYNTH-INC-001",
+      "synthetic": true,
+      "service_name": "checkout-service",
+      "description": "[SYNTHETIC] Checkout requests intermittently returned 503 responses during the evening traffic ramp.",
+      "error_signature": "DB_POOL_EXHAUSTED",
+      "severity": "high",
+      "logs": "[SYNTHETIC] sqlalchemy.pool.TimeoutError: QueuePool limit of size 20 overflow 0 reached; checkout latency p99 8.4s; active connections 20/20.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "checkout-2026.10.02.4",
+        "details": "Connection cleanup refactor was included in the checkout worker deployment."
+      },
+      "occurred_at": "2026-10-02T18:42:00Z",
+      "confirmed_root_cause": "A request error path skipped closing a database session, gradually exhausting the checkout connection pool.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Restart checkout workers",
+          "status": "failed",
+          "outcome": "Error rate dropped briefly, then returned as sessions leaked again under load.",
+          "performed_by": "synthetic-oncall-a",
+          "attempted_at": "2026-10-02T19:03:00Z"
+        },
+        {
+          "fix": "Close the session in the request-scoped cleanup path and deploy the corrected session lifecycle",
+          "status": "succeeded",
+          "outcome": "Pool usage returned to baseline and checkout 5xx errors stopped.",
+          "performed_by": "synthetic-oncall-a",
+          "attempted_at": "2026-10-02T19:14:00Z",
+          "time_to_resolve_minutes": 32
+        }
+      ],
+      "successful_resolution": "Corrected request-scoped database session cleanup and verified pool utilization returned to baseline.",
+      "resolution_time_minutes": 32,
+      "resolved_at": "2026-10-02T19:14:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-a",
+        "confirmation": "Synthetic confirmation: checkout error rate and active pool connections returned to normal after the cleanup fix."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-002",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment authorization requests timed out at the edge while the processor was responding slowly.",
+      "error_signature": "UPSTREAM_READ_TIMEOUT",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] gateway upstream timed out (110: Connection timed out); route=payment-authorize; upstream latency p99 31s; client retry rate 4.2x.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "payments-2026.10.05.2",
+        "details": "Payment processor client timeout was raised, but the gateway route remained at its previous read timeout."
+      },
+      "occurred_at": "2026-10-05T07:11:00Z",
+      "confirmed_root_cause": "The payment client could wait longer than the API gateway route timeout, so slow processor responses were cut off at the edge.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase the gateway route read timeout to exceed the bounded processor client timeout",
+          "status": "succeeded",
+          "outcome": "Gateway stopped terminating valid in-flight authorization requests; processor latency remained observable.",
+          "performed_by": "synthetic-oncall-b",
+          "attempted_at": "2026-10-05T07:36:00Z",
+          "time_to_resolve_minutes": 25
+        }
+      ],
+      "successful_resolution": "Aligned the gateway route timeout with the bounded payment processor client timeout and verified successful authorizations.",
+      "resolution_time_minutes": 25,
+      "resolved_at": "2026-10-05T07:36:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-b",
+        "confirmation": "Synthetic confirmation: authorized payment requests completed and gateway 504s returned to baseline."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-003",
+      "synthetic": true,
+      "service_name": "authentication-service",
+      "description": "[SYNTHETIC] Login exchanges failed after a routine identity-service rollout.",
+      "error_signature": "OIDC_CLIENT_SECRET_INVALID",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] token exchange rejected: invalid_client; secret resource version mounted by pod did not match ExternalSecret currentVersion.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "auth-2026.10.08.1",
+        "details": "A secret rotation completed shortly before the rollout; the deployment referenced the previous secret resource version."
+      },
+      "occurred_at": "2026-10-08T10:16:00Z",
+      "confirmed_root_cause": "The deployment mounted a stale OIDC client secret after the identity secret rotation.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Restart authentication pods without changing the secret reference",
+          "status": "failed",
+          "outcome": "New pods mounted the same stale secret version and invalid_client errors continued.",
+          "performed_by": "synthetic-oncall-c",
+          "attempted_at": "2026-10-08T10:28:00Z"
+        },
+        {
+          "fix": "Update the ExternalSecret resource version and roll out pods after the secret sync completed",
+          "status": "succeeded",
+          "outcome": "OIDC token exchanges succeeded with the rotated credential.",
+          "performed_by": "synthetic-oncall-c",
+          "attempted_at": "2026-10-08T10:49:00Z",
+          "time_to_resolve_minutes": 33
+        }
+      ],
+      "successful_resolution": "Corrected the deployment secret reference to the current ExternalSecret version and verified token exchange.",
+      "resolution_time_minutes": 33,
+      "resolved_at": "2026-10-08T10:49:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-c",
+        "confirmation": "Synthetic confirmation: login and token-exchange checks passed after the secret-reference correction."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-004",
+      "synthetic": true,
+      "service_name": "checkout-service",
+      "description": "[SYNTHETIC] Product pages loaded normally but checkout latency rose sharply after a cache policy rollout.",
+      "error_signature": "REDIS_CACHE_MISS_STORM",
+      "severity": "high",
+      "logs": "[SYNTHETIC] redis hit ratio 91% -> 34%; checkout product-quote recomputations 8x; Redis CPU 88%; no node failures observed.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "checkout-2026.10.11.3",
+        "details": "A shared cache TTL changed from 15 minutes to 45 seconds during a catalog freshness rollout."
+      },
+      "occurred_at": "2026-10-11T13:05:00Z",
+      "confirmed_root_cause": "An overly short shared cache TTL caused synchronized misses and a thundering herd of quote recomputations.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Flush the Redis cache to clear suspected stale entries",
+          "status": "failed",
+          "outcome": "The flush increased misses and CPU pressure; it did not address the short TTL.",
+          "performed_by": "synthetic-oncall-d",
+          "attempted_at": "2026-10-11T13:21:00Z"
+        },
+        {
+          "fix": "Restore the 15-minute TTL and add bounded per-key expiry jitter",
+          "status": "succeeded",
+          "outcome": "Cache hit ratio recovered and quote recomputation volume normalized.",
+          "performed_by": "synthetic-oncall-d",
+          "attempted_at": "2026-10-11T13:40:00Z",
+          "time_to_resolve_minutes": 35
+        }
+      ],
+      "successful_resolution": "Restored the stable cache TTL and introduced expiry jitter to avoid synchronized cache misses.",
+      "resolution_time_minutes": 35,
+      "resolved_at": "2026-10-11T13:40:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-d",
+        "confirmation": "Synthetic confirmation: cache hit rate and checkout latency recovered after TTL correction."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-005",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment authorization began returning database acquisition timeouts after a worker-capacity deployment.",
+      "error_signature": "DB_POOL_EXHAUSTED",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] SQLAlchemy QueuePool timeout; configured pool_size=12 per pod; 10 replicas at max worker concurrency; database connection limit reached.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "payments-2026.10.14.5",
+        "details": "Worker concurrency increased from 8 to 24 while the per-pod database pool configuration remained unchanged."
+      },
+      "occurred_at": "2026-10-14T16:27:00Z",
+      "confirmed_root_cause": "The rollout multiplied concurrent database demand beyond the aggregate connection budget; per-pod pool sizing was not recalculated with worker concurrency.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase every pod pool to 40 without changing worker concurrency",
+          "status": "failed",
+          "outcome": "The database hit its connection limit sooner and unrelated query latency increased.",
+          "performed_by": "synthetic-oncall-e",
+          "attempted_at": "2026-10-14T16:41:00Z"
+        },
+        {
+          "fix": "Roll back worker concurrency to 8, then set pool_size=12 and max_overflow=4 within the database connection budget",
+          "status": "succeeded",
+          "outcome": "Payment database waits cleared and aggregate connections stayed below the configured limit.",
+          "performed_by": "synthetic-oncall-e",
+          "attempted_at": "2026-10-14T17:14:00Z",
+          "time_to_resolve_minutes": 47
+        }
+      ],
+      "successful_resolution": "Rolled back excess worker concurrency and applied pool sizing within the database-wide connection budget.",
+      "resolution_time_minutes": 47,
+      "resolved_at": "2026-10-14T17:14:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-e",
+        "confirmation": "Synthetic confirmation: payment authorization recovered and database connections remained within the limit."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-006",
+      "synthetic": true,
+      "service_name": "authentication-service",
+      "description": "[SYNTHETIC] Login and session refresh requests failed when the session cache cluster entered failover.",
+      "error_signature": "REDIS_SESSION_READ_TIMEOUT",
+      "severity": "high",
+      "logs": "[SYNTHETIC] session store read timed out after 1500ms; redis primary changed; replica promotion completed but client topology remained stale.",
+      "deployment_context": {
+        "recent_change": false,
+        "deployment_id": null,
+        "details": "No application deployment was reported; a cache-node maintenance event preceded the incident."
+      },
+      "occurred_at": "2026-10-17T02:32:00Z",
+      "confirmed_root_cause": "Authentication clients did not refresh Redis topology after primary failover because the reconnect strategy cached the old primary endpoint.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Restart only the Redis primary node",
+          "status": "failed",
+          "outcome": "The promoted replica remained primary and authentication clients continued using stale topology.",
+          "performed_by": "synthetic-oncall-f",
+          "attempted_at": "2026-10-17T02:48:00Z"
+        },
+        {
+          "fix": "Refresh client topology and enable bounded reconnect with replica discovery",
+          "status": "succeeded",
+          "outcome": "Session reads recovered across the active Redis topology.",
+          "performed_by": "synthetic-oncall-f",
+          "attempted_at": "2026-10-17T03:02:00Z",
+          "time_to_resolve_minutes": 30
+        }
+      ],
+      "successful_resolution": "Updated Redis failover discovery and client reconnect handling; verified login and session refresh.",
+      "resolution_time_minutes": 30,
+      "resolved_at": "2026-10-17T03:02:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-f",
+        "confirmation": "Synthetic confirmation: authentication requests recovered through a cache primary failover."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-007",
+      "synthetic": true,
+      "service_name": "api-gateway",
+      "description": "[SYNTHETIC] Gateway 504 responses increased for report and checkout routes while downstream services remained healthy.",
+      "error_signature": "GATEWAY_UPSTREAM_TIMEOUT",
+      "severity": "high",
+      "logs": "[SYNTHETIC] route timeout=10s; upstream request duration p99=12.8s; gateway emitted 504 before downstream completion; connection resets normal.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "gateway-2026.10.20.2",
+        "details": "A shared route timeout default was lowered from 15 seconds to 10 seconds."
+      },
+      "occurred_at": "2026-10-20T09:18:00Z",
+      "confirmed_root_cause": "The shared API gateway route timeout was shorter than the documented bounded downstream request duration.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Raise the route timeout to the service contract limit and preserve an overall request deadline",
+          "status": "succeeded",
+          "outcome": "Gateway 504s stopped for valid long-running requests without removing the client deadline.",
+          "performed_by": "synthetic-oncall-g",
+          "attempted_at": "2026-10-20T09:43:00Z",
+          "time_to_resolve_minutes": 25
+        }
+      ],
+      "successful_resolution": "Restored the route timeout to the contract limit while retaining the end-to-end request deadline.",
+      "resolution_time_minutes": 25,
+      "resolved_at": "2026-10-20T09:43:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-g",
+        "confirmation": "Synthetic confirmation: affected routes completed within their declared request deadline."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-008",
+      "synthetic": true,
+      "service_name": "catalog-service",
+      "description": "[SYNTHETIC] Catalog workers were repeatedly terminated during bulk product refresh.",
+      "error_signature": "CONTAINER_OOM_KILLED",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] container terminated with exit code 137; RSS grew from 640Mi to 2Gi; batch loader retained decoded image payloads between pages.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "catalog-2026.10.22.6",
+        "details": "Bulk refresh page size was raised from 100 to 1000 products."
+      },
+      "occurred_at": "2026-10-22T21:40:00Z",
+      "confirmed_root_cause": "The larger refresh batch retained decoded payloads and exceeded the container memory limit.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase the memory limit without changing batch retention",
+          "status": "failed",
+          "outcome": "The worker still grew until it approached the new limit; the payload retention remained unbounded.",
+          "performed_by": "synthetic-oncall-h",
+          "attempted_at": "2026-10-22T22:02:00Z"
+        },
+        {
+          "fix": "Restore 100-item pages and release decoded payload references after each page",
+          "status": "succeeded",
+          "outcome": "Peak worker memory stayed below 700Mi during the synthetic bulk-refresh verification.",
+          "performed_by": "synthetic-oncall-h",
+          "attempted_at": "2026-10-22T22:25:00Z",
+          "time_to_resolve_minutes": 45
+        }
+      ],
+      "successful_resolution": "Bounded the refresh page size and released decoded data between pages; verified memory stayed below the container limit.",
+      "resolution_time_minutes": 45,
+      "resolved_at": "2026-10-22T22:25:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-h",
+        "confirmation": "Synthetic confirmation: repeated bulk refresh completed without container memory growth or OOM termination."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-009",
+      "synthetic": true,
+      "service_name": "order-event-worker",
+      "description": "[SYNTHETIC] Order-event queue age exceeded the on-call threshold and consumer lag continued to grow.",
+      "error_signature": "QUEUE_BACKLOG_GROWING",
+      "severity": "high",
+      "logs": "[SYNTHETIC] oldest message age 18m; consumer lag 186k; workers healthy; per-partition throughput below incoming event rate.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "orders-worker-2026.10.25.1",
+        "details": "Consumer concurrency was reduced by a configuration rollout while the event ingress rate was unchanged."
+      },
+      "occurred_at": "2026-10-25T14:12:00Z",
+      "confirmed_root_cause": "Configured consumer concurrency was lower than the sustained incoming queue workload.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Restart all consumers without changing concurrency",
+          "status": "failed",
+          "outcome": "Consumers restarted healthy but lag continued growing at the same rate.",
+          "performed_by": "synthetic-oncall-i",
+          "attempted_at": "2026-10-25T14:30:00Z"
+        },
+        {
+          "fix": "Restore the prior bounded consumer count and increase partition parallelism within downstream capacity",
+          "status": "succeeded",
+          "outcome": "Consumer throughput exceeded ingress and queue age began decreasing.",
+          "performed_by": "synthetic-oncall-i",
+          "attempted_at": "2026-10-25T14:54:00Z",
+          "time_to_resolve_minutes": 42
+        }
+      ],
+      "successful_resolution": "Restored consumer concurrency and partition parallelism after confirming downstream capacity.",
+      "resolution_time_minutes": 42,
+      "resolved_at": "2026-10-25T14:54:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-i",
+        "confirmation": "Synthetic confirmation: lag drained steadily and oldest message age returned below the alert threshold."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-010",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment capture requests failed while the external settlement dependency returned intermittent errors.",
+      "error_signature": "SETTLEMENT_DEPENDENCY_UNAVAILABLE",
+      "severity": "high",
+      "logs": "[SYNTHETIC] settlement client connect timeout 3s; dependency health endpoint returned 503 in 7/10 probes; payment records remained pending.",
+      "deployment_context": {
+        "recent_change": false,
+        "deployment_id": null,
+        "details": "No application change was reported; dependency error rate rose before payment capture failures."
+      },
+      "occurred_at": "2026-10-28T11:06:00Z",
+      "confirmed_root_cause": "The settlement provider dependency was unavailable; local payment-service health remained normal.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Repeatedly retry every failed capture immediately",
+          "status": "failed",
+          "outcome": "Retry volume increased without restoring dependency availability and created avoidable request pressure.",
+          "performed_by": "synthetic-oncall-j",
+          "attempted_at": "2026-10-28T11:20:00Z"
+        }
+      ],
+      "successful_resolution": null,
+      "resolution_time_minutes": null,
+      "resolved_at": null,
+      "engineer_confirmed_outcome": {
+        "status": "unresolved",
+        "confirmed_by": "synthetic-oncall-j",
+        "confirmation": "Synthetic confirmation: the attempted immediate-retry mitigation did not restore the external dependency; incident remained open pending provider recovery."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-011",
+      "synthetic": true,
+      "service_name": "checkout-service",
+      "description": "[SYNTHETIC] Checkout database pool wait time increased during a promotion with a high rate of cart updates.",
+      "error_signature": "DB_POOL_WAIT_HIGH",
+      "severity": "high",
+      "logs": "[SYNTHETIC] pool wait p95 4.1s; connection count 18/20; cart update query p99 6.7s; database CPU 72%; no connection leak detected.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "checkout-2026.10.31.2",
+        "details": "A cart summary feature introduced an unindexed filter on promotion_id."
+      },
+      "occurred_at": "2026-10-31T17:05:00Z",
+      "confirmed_root_cause": "A new cart summary query scanned promotion rows and held connections during the traffic peak.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Raise the pool size from 20 to 60",
+          "status": "failed",
+          "outcome": "The database accepted more concurrent scans but query latency and pool waits remained high.",
+          "performed_by": "synthetic-oncall-k",
+          "attempted_at": "2026-10-31T17:26:00Z"
+        },
+        {
+          "fix": "Add the missing composite index and return the pool setting to the database connection budget",
+          "status": "succeeded",
+          "outcome": "Cart query latency fell and pool waits returned to baseline.",
+          "performed_by": "synthetic-oncall-k",
+          "attempted_at": "2026-10-31T17:47:00Z",
+          "time_to_resolve_minutes": 42
+        }
+      ],
+      "successful_resolution": "Added the composite index for the cart summary filter and kept pool sizing within the shared database budget.",
+      "resolution_time_minutes": 42,
+      "resolved_at": "2026-10-31T17:47:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-k",
+        "confirmation": "Synthetic confirmation: cart query latency and checkout pool waits returned to their normal range."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-012",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment status checks could not reach the settlement dependency after its service address changed.",
+      "error_signature": "DEPENDENCY_DNS_NXDOMAIN",
+      "severity": "high",
+      "logs": "[SYNTHETIC] resolver returned NXDOMAIN for settlement.internal.example; configured endpoint still referenced settlement-v1; application pods otherwise healthy.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "payments-2026.11.03.1",
+        "details": "The dependency endpoint moved to a new internal DNS name; a ConfigMap update was missed by one environment."
+      },
+      "occurred_at": "2026-11-03T08:24:00Z",
+      "confirmed_root_cause": "The payment service configuration referenced a retired internal DNS hostname for the settlement dependency.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Flush local DNS caches in payment pods",
+          "status": "failed",
+          "outcome": "The retired hostname continued returning NXDOMAIN after cache flush.",
+          "performed_by": "synthetic-oncall-l",
+          "attempted_at": "2026-11-03T08:39:00Z"
+        },
+        {
+          "fix": "Update the environment ConfigMap to the current dependency hostname and roll the deployment",
+          "status": "succeeded",
+          "outcome": "Payment status checks connected to the settlement service.",
+          "performed_by": "synthetic-oncall-l",
+          "attempted_at": "2026-11-03T08:57:00Z",
+          "time_to_resolve_minutes": 33
+        }
+      ],
+      "successful_resolution": "Corrected the settlement dependency hostname in the environment ConfigMap and verified DNS resolution from the service.",
+      "resolution_time_minutes": 33,
+      "resolved_at": "2026-11-03T08:57:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-l",
+        "confirmation": "Synthetic confirmation: DNS lookup and payment status checks succeeded with the updated dependency endpoint."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-013",
+      "synthetic": true,
+      "service_name": "authentication-service",
+      "description": "[SYNTHETIC] OIDC callbacks failed after a new authentication release in one region.",
+      "error_signature": "OIDC_ISSUER_MISMATCH",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] id_token issuer did not match configured issuer; configured issuer=https://login.region-b.synthetic.invalid; callback region=region-a.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "auth-2026.11.06.4",
+        "details": "A templated Helm value selected the region-b issuer for the region-a release."
+      },
+      "occurred_at": "2026-11-06T12:52:00Z",
+      "confirmed_root_cause": "The region-a deployment rendered an OIDC issuer URL from the wrong regional Helm value.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Restart the callback deployment without changing the rendered issuer value",
+          "status": "failed",
+          "outcome": "New pods loaded the same region-b issuer and callbacks continued failing.",
+          "performed_by": "synthetic-oncall-m",
+          "attempted_at": "2026-11-06T13:09:00Z"
+        },
+        {
+          "fix": "Correct the region-a Helm values and verify the rendered issuer before rollout",
+          "status": "succeeded",
+          "outcome": "OIDC callback issuer validation passed in region-a.",
+          "performed_by": "synthetic-oncall-m",
+          "attempted_at": "2026-11-06T13:31:00Z",
+          "time_to_resolve_minutes": 39
+        }
+      ],
+      "successful_resolution": "Corrected the regional Helm issuer configuration and verified the rendered manifest before deployment.",
+      "resolution_time_minutes": 39,
+      "resolved_at": "2026-11-06T13:31:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-m",
+        "confirmation": "Synthetic confirmation: region-a callback and issuer validation checks passed."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-014",
+      "synthetic": true,
+      "service_name": "checkout-service",
+      "description": "[SYNTHETIC] Checkout cache clients began resetting connections after a cache-cluster security policy change.",
+      "error_signature": "REDIS_TLS_HANDSHAKE_FAILED",
+      "severity": "high",
+      "logs": "[SYNTHETIC] TLS alert handshake_failure; server requires TLS 1.2; client trust bundle was mounted from cache-client-config v17.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "checkout-2026.11.09.2",
+        "details": "The cache platform enabled TLS enforcement and rotated its issuing certificate."
+      },
+      "occurred_at": "2026-11-09T05:30:00Z",
+      "confirmed_root_cause": "Checkout pods used an outdated trust bundle after the Redis cache cluster enabled TLS enforcement and rotated its certificate.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Disable TLS verification in the client",
+          "status": "failed",
+          "outcome": "The client policy rejected the insecure setting and the deployment was not allowed to proceed.",
+          "performed_by": "synthetic-oncall-n",
+          "attempted_at": "2026-11-09T05:48:00Z"
+        },
+        {
+          "fix": "Mount the current cache CA bundle and enforce TLS 1.2 with certificate verification enabled",
+          "status": "succeeded",
+          "outcome": "Checkout clients established verified TLS sessions to Redis.",
+          "performed_by": "synthetic-oncall-n",
+          "attempted_at": "2026-11-09T06:12:00Z",
+          "time_to_resolve_minutes": 42
+        }
+      ],
+      "successful_resolution": "Updated the mounted cache CA bundle and client TLS minimum while keeping certificate verification enabled.",
+      "resolution_time_minutes": 42,
+      "resolved_at": "2026-11-09T06:12:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-n",
+        "confirmation": "Synthetic confirmation: checkout cache reads worked with certificate validation enabled."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-015",
+      "synthetic": true,
+      "service_name": "api-gateway",
+      "description": "[SYNTHETIC] Gateway latency and 502 responses spiked during a dependency slowdown as retries amplified upstream traffic.",
+      "error_signature": "UPSTREAM_RETRY_STORM",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] upstream attempt count p95=5; dependency latency 9s; gateway in-flight requests 4x baseline; retry policy had no jitter.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "gateway-2026.11.12.3",
+        "details": "A shared retry count was increased from two to five without an overall request budget."
+      },
+      "occurred_at": "2026-11-12T19:22:00Z",
+      "confirmed_root_cause": "The gateway retry policy amplified a slow dependency into a retry storm by increasing attempts without jitter or a bounded request budget.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase the retry count again so more requests eventually succeed",
+          "status": "failed",
+          "outcome": "Upstream concurrency rose and gateway 502 responses increased.",
+          "performed_by": "synthetic-oncall-o",
+          "attempted_at": "2026-11-12T19:39:00Z"
+        },
+        {
+          "fix": "Restore bounded retries, add exponential jitter, and enforce a total request deadline",
+          "status": "succeeded",
+          "outcome": "Retry volume fell and the dependency recovered without gateway amplification.",
+          "performed_by": "synthetic-oncall-o",
+          "attempted_at": "2026-11-12T20:06:00Z",
+          "time_to_resolve_minutes": 44
+        }
+      ],
+      "successful_resolution": "Restored bounded retries with exponential jitter and an overall request deadline.",
+      "resolution_time_minutes": 44,
+      "resolved_at": "2026-11-12T20:06:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-o",
+        "confirmation": "Synthetic confirmation: retry load and gateway errors returned to baseline while dependency health recovered."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-016",
+      "synthetic": true,
+      "service_name": "order-event-worker",
+      "description": "[SYNTHETIC] Queue age rose and a growing portion of order events moved to the dead-letter queue.",
+      "error_signature": "QUEUE_PAYLOAD_SCHEMA_MISMATCH",
+      "severity": "high",
+      "logs": "[SYNTHETIC] consumer rejected eventVersion=4; deployed worker supports versions 2-3; dead-letter rate 14%; queue lag 62k.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "orders-worker-2026.11.15.2",
+        "details": "The producer schema was advanced before all consumer groups were updated."
+      },
+      "occurred_at": "2026-11-15T10:03:00Z",
+      "confirmed_root_cause": "The order-event producer emitted schema version 4 before the deployed consumers supported that version.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase consumer replicas while leaving the incompatible parser unchanged",
+          "status": "failed",
+          "outcome": "More consumers rejected the same event version and dead-letter volume increased.",
+          "performed_by": "synthetic-oncall-p",
+          "attempted_at": "2026-11-15T10:20:00Z"
+        },
+        {
+          "fix": "Roll back producer schema emission to version 3 and deploy compatible consumers before retrying dead-letter events",
+          "status": "succeeded",
+          "outcome": "Consumers accepted events and the queue began draining.",
+          "performed_by": "synthetic-oncall-p",
+          "attempted_at": "2026-11-15T10:48:00Z",
+          "time_to_resolve_minutes": 45
+        }
+      ],
+      "successful_resolution": "Restored producer-consumer schema compatibility, then replayed eligible dead-letter events after validation.",
+      "resolution_time_minutes": 45,
+      "resolved_at": "2026-11-15T10:48:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-p",
+        "confirmation": "Synthetic confirmation: accepted event rate recovered and queue lag decreased after schema compatibility was restored."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-017",
+      "synthetic": true,
+      "service_name": "reporting-service",
+      "description": "[SYNTHETIC] Scheduled report requests stalled while database connections remained occupied beyond request completion.",
+      "error_signature": "DB_POOL_CONNECTION_LEAK",
+      "severity": "medium",
+      "logs": "[SYNTHETIC] active pool connections remained 16/16 after report jobs completed; checked-out connection count did not fall after task exceptions.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "reporting-2026.11.18.1",
+        "details": "A background task refactor moved query execution outside the request-scoped session context."
+      },
+      "occurred_at": "2026-11-18T04:14:00Z",
+      "confirmed_root_cause": "The scheduled report task failed to close its database session when query processing raised an exception.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Increase the connection pool size from 16 to 48",
+          "status": "failed",
+          "outcome": "The larger pool delayed saturation but connections continued leaking on task exceptions.",
+          "performed_by": "synthetic-oncall-q",
+          "attempted_at": "2026-11-18T04:33:00Z"
+        },
+        {
+          "fix": "Use a task-scoped session context manager and close the session in all exception paths",
+          "status": "succeeded",
+          "outcome": "Checked-out connections returned to zero after the report job completed.",
+          "performed_by": "synthetic-oncall-q",
+          "attempted_at": "2026-11-18T04:56:00Z",
+          "time_to_resolve_minutes": 42
+        }
+      ],
+      "successful_resolution": "Restored task-scoped session lifecycle cleanup and verified checked-out connections were released.",
+      "resolution_time_minutes": 42,
+      "resolved_at": "2026-11-18T04:56:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-q",
+        "confirmation": "Synthetic confirmation: scheduled reports completed and connection counts returned to baseline."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-018",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment settlement work accumulated in the retry queue while downstream provider responses remained delayed.",
+      "error_signature": "SETTLEMENT_QUEUE_BACKLOG",
+      "severity": "high",
+      "logs": "[SYNTHETIC] retry queue depth 74k; oldest settlement 26m; downstream 429 rate 31%; workers healthy and within configured concurrency.",
+      "deployment_context": {
+        "recent_change": false,
+        "deployment_id": null,
+        "details": "No payment deployment was reported; the provider began rate-limiting settlement requests."
+      },
+      "occurred_at": "2026-11-21T15:39:00Z",
+      "confirmed_root_cause": "The settlement provider rate-limited the service while the retry policy lacked a provider-aware backoff window.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Raise the settlement worker concurrency to drain the queue faster",
+          "status": "failed",
+          "outcome": "Provider 429 responses increased and the queue continued growing.",
+          "performed_by": "synthetic-oncall-r",
+          "attempted_at": "2026-11-21T15:55:00Z"
+        }
+      ],
+      "successful_resolution": null,
+      "resolution_time_minutes": null,
+      "resolved_at": null,
+      "engineer_confirmed_outcome": {
+        "status": "unresolved",
+        "confirmed_by": "synthetic-oncall-r",
+        "confirmation": "Synthetic confirmation: increased concurrency worsened provider throttling; incident remained open while a bounded backoff change was prepared."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-019",
+      "synthetic": true,
+      "service_name": "payment-service",
+      "description": "[SYNTHETIC] Payment database acquisition latency spiked immediately after a canary expanded to all replicas.",
+      "error_signature": "DB_POOL_BUDGET_EXCEEDED",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] database max_connections=240; application pool budget projected at 312; deployment replica count increased from 8 to 16.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "payments-2026.11.24.4",
+        "details": "The canary rollout doubled replicas while each pod retained pool_size=18 and max_overflow=6."
+      },
+      "occurred_at": "2026-11-24T12:08:00Z",
+      "confirmed_root_cause": "The replica rollout doubled aggregate pool capacity beyond the database connection budget.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Raise database max_connections without calculating consumer and administrative headroom",
+          "status": "failed",
+          "outcome": "The database restart required a maintenance window and did not provide a safe immediate capacity fix.",
+          "performed_by": "synthetic-oncall-s",
+          "attempted_at": "2026-11-24T12:25:00Z"
+        },
+        {
+          "fix": "Pause rollout, reduce per-pod pool size and overflow within the aggregate budget, then resume gradually",
+          "status": "succeeded",
+          "outcome": "Connection demand stayed within the database limit during the controlled rollout.",
+          "performed_by": "synthetic-oncall-s",
+          "attempted_at": "2026-11-24T12:59:00Z",
+          "time_to_resolve_minutes": 51
+        }
+      ],
+      "successful_resolution": "Paused the rollout and recalculated per-pod pool capacity against the database-wide budget before resuming.",
+      "resolution_time_minutes": 51,
+      "resolved_at": "2026-11-24T12:59:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-s",
+        "confirmation": "Synthetic confirmation: payment database connections remained below the safe aggregate limit through rollout."
+      }
+    },
+    {
+      "incident_id": "SYNTH-INC-020",
+      "synthetic": true,
+      "service_name": "authentication-service",
+      "description": "[SYNTHETIC] Authentication pods entered repeated startup failures while contacting an internal identity dependency.",
+      "error_signature": "DEPENDENCY_CERTIFICATE_VERIFY_FAILED",
+      "severity": "critical",
+      "logs": "[SYNTHETIC] x509: certificate signed by unknown authority; dependency certificate rotated; auth pods mounted trust-bundle revision 11 while current revision is 12.",
+      "deployment_context": {
+        "recent_change": true,
+        "deployment_id": "auth-2026.11.27.3",
+        "details": "A deployment configuration pinned the prior internal CA bundle revision after the identity dependency certificate rotation."
+      },
+      "occurred_at": "2026-11-27T06:44:00Z",
+      "confirmed_root_cause": "The authentication deployment pinned a stale internal CA bundle and could not validate the rotated identity dependency certificate.",
+      "troubleshooting_attempts": [
+        {
+          "fix": "Disable certificate verification to restore dependency connectivity",
+          "status": "failed",
+          "outcome": "Security policy rejected the bypass; no insecure configuration was promoted.",
+          "performed_by": "synthetic-oncall-t",
+          "attempted_at": "2026-11-27T07:01:00Z"
+        },
+        {
+          "fix": "Update the deployment to the current CA bundle revision and verify the dependency certificate chain",
+          "status": "succeeded",
+          "outcome": "Authentication pods passed startup dependency checks with certificate verification enabled.",
+          "performed_by": "synthetic-oncall-t",
+          "attempted_at": "2026-11-27T07:28:00Z",
+          "time_to_resolve_minutes": 44
+        }
+      ],
+      "successful_resolution": "Updated the pinned CA bundle revision and verified the full dependency certificate chain without disabling validation.",
+      "resolution_time_minutes": 44,
+      "resolved_at": "2026-11-27T07:28:00Z",
+      "engineer_confirmed_outcome": {
+        "status": "resolved",
+        "confirmed_by": "synthetic-oncall-t",
+        "confirmation": "Synthetic confirmation: authentication pods started and dependency TLS validation passed with the current trust bundle."
+      }
+    }
+  ]
+}

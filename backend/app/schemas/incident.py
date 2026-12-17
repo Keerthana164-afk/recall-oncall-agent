@@ -29,6 +29,8 @@ class IncidentCreate(BaseModel):
     severity: IncidentSeverity
     logs: str | None = None
     recent_deployment: bool = False
+    deployment_id: str | None = Field(default=None, max_length=200)
+    deployment_context: str | None = None
     status: IncidentStatus = IncidentStatus.OPEN
     resolved_at: datetime | None = None
     actual_root_cause: str | None = Field(
@@ -41,7 +43,10 @@ class IncidentCreate(BaseModel):
     def validate_required_text(cls, value: str) -> str:
         return require_non_blank(value)
 
-    @field_validator("error_code", "actual_root_cause", mode="before")
+    @field_validator(
+        "error_code", "actual_root_cause", "deployment_id", "deployment_context",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if isinstance(value, str):
@@ -70,6 +75,8 @@ class IncidentUpdate(BaseModel):
     severity: IncidentSeverity | None = None
     logs: str | None = None
     recent_deployment: bool | None = None
+    deployment_id: str | None = Field(default=None, max_length=200)
+    deployment_context: str | None = None
     status: IncidentStatus | None = None
     resolved_at: datetime | None = None
     actual_root_cause: str | None = Field(
@@ -84,7 +91,10 @@ class IncidentUpdate(BaseModel):
             return None
         return require_non_blank(value)
 
-    @field_validator("error_code", "actual_root_cause", mode="before")
+    @field_validator(
+        "error_code", "actual_root_cause", "deployment_id", "deployment_context",
+        mode="before",
+    )
     @classmethod
     def normalize_optional_text(cls, value: str | None) -> str | None:
         if isinstance(value, str):
@@ -117,6 +127,8 @@ class IncidentRead(BaseModel):
     severity: IncidentSeverity
     logs: str | None
     recent_deployment: bool
+    deployment_id: str | None
+    deployment_context: str | None
     status: IncidentStatus
     created_at: datetime
     resolved_at: datetime | None

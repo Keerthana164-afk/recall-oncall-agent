@@ -3,6 +3,7 @@ import os
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from dotenv import load_dotenv
 from hindsight_client import (
@@ -88,9 +89,11 @@ class HindsightServiceTests(unittest.TestCase):
         incident = {
             "incident_id": "INC-42",
             "service_name": "payments",
-            "description": "Elevated request failures",
+            "description": "[SYNTHETIC] Elevated request failures",
             "error_code": "POOL_TIMEOUT",
             "logs": "connection pool exhausted",
+            "deployment_id": "payments-2026.11.18.3",
+            "deployment_context": "Worker concurrency increased.",
             "actual_root_cause": "worker saturation confirmed by on-call",
             "ai_hypotheses": ["Unverified hypothesis"],
         }
@@ -101,9 +104,13 @@ class HindsightServiceTests(unittest.TestCase):
         call = self.client.retain.call_args.kwargs
         self.assertEqual(call["bank_id"], "recall-platform-oncall")
         self.assertEqual(call["document_id"], "INC-42")
+        self.assertEqual(call["metadata"]["synthetic"], "true")
         content = json.loads(call["content"])
         self.assertEqual(content["incident_id"], "INC-42")
         self.assertEqual(content["logs"], "connection pool exhausted")
+        self.assertEqual(content["deployment_id"], "payments-2026.11.18.3")
+        self.assertEqual(content["deployment_context"], "Worker concurrency increased.")
+        self.assertEqual(call["update_mode"], "replace")
         self.assertNotIn("ai_hypotheses", content)
 
     def test_successful_fix_requires_engineer_confirmation_and_success_status(self) -> None:
@@ -196,6 +203,21 @@ class HindsightServiceTests(unittest.TestCase):
                 {"incident_id": "INC-42", "service_name": "payments"},
                 {"status": "succeeded", "outcome": "resolved"},
             )
+
+    def test_failed_fix_serializes_uuid_identifiers(self) -> None:
+        attempt_id = uuid4()
+        service.retain_failed_fix(
+            {"incident_id": "INC-42", "service_name": "payments"},
+            {
+                "id": attempt_id,
+                "status": FixAttemptStatus.FAILED,
+                "proposed_fix": "Roll back deployment",
+                "outcome": "Error rate remained elevated.",
+            },
+        )
+
+        payload = json.loads(self.client.retain.call_args.kwargs["content"])
+        self.assertEqual(payload["fix_attempt"]["id"], str(attempt_id))
 
     def test_recall_returns_only_sdk_memories_and_source_metadata(self) -> None:
         result = service.recall_incidents(

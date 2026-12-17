@@ -56,6 +56,37 @@ class InvestigationServiceTests(unittest.TestCase):
         self.assertIn("not an LLM", result.provider_label)
         self.assertEqual(self.db.query(Incident).count(), 1)
 
+    def test_memory_off_skips_recall_and_passes_no_history_to_provider(self) -> None:
+        calls = 0
+
+        def recall(**_: object) -> dict[str, object]:
+            nonlocal calls
+            calls += 1
+            return {
+                "results": [
+                    {
+                        "id": "should-not-be-read",
+                        "text": "payments DB_POOL_EXHAUSTED",
+                    }
+                ],
+                "source_facts": {},
+            }
+
+        result = investigate_incident(
+            self.db,
+            _incident(),
+            recall_operation=recall,
+            memory_enabled=False,
+        )
+
+        self.assertEqual(calls, 0)
+        self.assertEqual(result.hindsight_status, "disabled")
+        self.assertEqual(result.accepted_memories, [])
+        self.assertEqual(result.historical_incidents, [])
+        self.assertEqual(result.successful_fixes, [])
+        self.assertEqual(result.failed_fixes, [])
+        self.assertEqual(self.db.query(EvidenceReference).count(), 0)
+
     def test_relevant_memory_and_confirmed_successful_fix_are_surfaced(self) -> None:
         retained = {
             "record_type": "engineer_confirmed_successful_fix",
@@ -137,6 +168,27 @@ class InvestigationServiceTests(unittest.TestCase):
         self.assertEqual(result.rejected_memories[0].memory_id, "memory-other")
         self.assertEqual(result.historical_incidents, [])
         self.assertEqual(self.db.query(EvidenceReference).count(), 1)
+
+    def test_memory_without_real_identifier_is_not_cited_or_passed_to_provider(self) -> None:
+        result = investigate_incident(
+            self.db,
+            _incident(),
+            recall_operation=self._recall(
+                {
+                    "results": [
+                        {
+                            "text": "payments POOL_TIMEOUT but no source identifier",
+                        }
+                    ],
+                    "source_facts": {},
+                }
+            ),
+        )
+
+        self.assertEqual(result.accepted_memories, [])
+        self.assertEqual(result.historical_incidents, [])
+        self.assertEqual(result.source_references, [])
+        self.assertEqual(self.db.query(EvidenceReference).count(), 0)
 
     def test_hindsight_unavailable_returns_result_and_persists_incident(self) -> None:
         def unavailable(**_: object) -> dict[str, object]:

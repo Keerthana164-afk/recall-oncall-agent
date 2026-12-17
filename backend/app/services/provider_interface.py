@@ -66,6 +66,7 @@ class InvestigationResponse(BaseModel):
     rejected_memories: list[MemoryDecision] = Field(default_factory=list)
     hindsight_status: str = "available"
     hindsight_error: str | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
 
     @field_validator("root_cause", "summary", "provider", "provider_label")
     @classmethod
@@ -86,3 +87,7 @@ class InvestigationProvider(Protocol):
         relevant_evidence: Sequence[HistoricalEvidence],
     ) -> InvestigationResponse:
         """Return a schema-validated investigation based on supplied evidence."""
+
+
+class InvestigationProviderError(RuntimeError):
+    """A configured investigation provider could not produce a valid result."""

@@ -49,6 +49,10 @@ class DatabaseTests(unittest.TestCase):
     def test_database_initialization_and_related_history(self) -> None:
         self.assertIn("incidents", inspect(self.engine).get_table_names())
         self.assertIn("fix_attempts", inspect(self.engine).get_table_names())
+        self.assertIn(
+            "deployment_context",
+            {column["name"] for column in inspect(self.engine).get_columns("incidents")},
+        )
         historical_incident = self.create_incident("INC-099")
         incident = self.create_incident()
         investigation = Investigation(
@@ -112,6 +116,17 @@ class DatabaseTests(unittest.TestCase):
             0,
         )
 
+    def test_existing_sqlite_database_adds_deployment_context_columns(self) -> None:
+        with self.engine.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE incidents DROP COLUMN deployment_context")
+            connection.exec_driver_sql("ALTER TABLE incidents DROP COLUMN deployment_id")
+
+        init_db(self.engine)
+
+        columns = {column["name"] for column in inspect(self.engine).get_columns("incidents")}
+        self.assertIn("deployment_id", columns)
+        self.assertIn("deployment_context", columns)
+
     def test_failed_attempt_is_immutable_and_new_attempt_preserves_history(self) -> None:
         incident = self.create_incident()
         investigation = Investigation(incident=incident)
@@ -169,6 +184,15 @@ class DatabaseTests(unittest.TestCase):
             )
 
         IncidentUpdate(resolved_at=datetime(2026, 12, 16, 12))
+        deployment_incident = IncidentCreate(
+            incident_id="SYNTH-API-1",
+            service_name="checkout",
+            description="[SYNTHETIC] Deployment context test.",
+            severity="medium",
+            deployment_id="checkout-2026.11.14.2",
+            deployment_context="A pool setting changed.",
+        )
+        self.assertEqual(deployment_incident.deployment_id, "checkout-2026.11.14.2")
 
         with self.assertRaises(ValidationError):
             EvidenceReferenceCreate(

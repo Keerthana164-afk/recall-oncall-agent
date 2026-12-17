@@ -21,6 +21,7 @@ from app.services.fallback_provider import get_investigation_provider
 from app.services.provider_interface import (
     EvidenceSource,
     InvestigationProvider,
+    InvestigationProviderError,
     InvestigationResponse,
     MemoryDecision,
 )
@@ -35,12 +36,21 @@ def _as_mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _memory_identifier(memory: Mapping[str, Any]) -> str | None:
+    for key in ("id", "document_id", "memory_id"):
+        value = memory.get(key)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return None
+
+
 def investigate_incident(
     db: Session,
     incident_data: IncidentCreate,
     *,
     provider: InvestigationProvider | None = None,
     recall_operation: Any = None,
+    memory_enabled: bool = True,
 ) -> InvestigationResponse:
     """Create an incident record before investigating it."""
     incident = Incident(**incident_data.model_dump())
@@ -52,6 +62,7 @@ def investigate_incident(
         incident,
         provider=provider,
         recall_operation=recall_operation,
+        memory_enabled=memory_enabled,
     )
 
 
@@ -62,6 +73,7 @@ def investigate_existing_incident(
     provider: InvestigationProvider | None = None,
     recall_operation: Any = None,
     triggered_by_fix_attempt_id: UUID | None = None,
+    memory_enabled: bool = True,
 ) -> InvestigationResponse:
     """Investigate a persisted incident, optionally idempotently per fix attempt."""
     if triggered_by_fix_attempt_id is not None:
@@ -75,30 +87,33 @@ def investigate_existing_incident(
             return InvestigationResponse.model_validate(existing.result_data)
 
     incident_payload = IncidentRead.model_validate(incident).model_dump(mode="json")
-    recall = recall_operation or hindsight_service.recall_incidents
-    hindsight_status = "available"
+    hindsight_status = "disabled" if not memory_enabled else "available"
     hindsight_error: str | None = None
-    try:
-        recall_result = recall(
-            service_name=incident.service_name,
-            symptoms=incident.description,
-            error_signature=incident.error_code,
-            deployment_context=(
-                "Recent deployment reported"
-                if incident.recent_deployment
-                else None
-            ),
-        )
-    except HindsightServiceError as error:
+    if memory_enabled:
+        recall = recall_operation or hindsight_service.recall_incidents
+        try:
+            recall_result = recall(
+                service_name=incident.service_name,
+                symptoms=incident.description,
+                error_signature=incident.error_code,
+                deployment_context=(
+                    "Recent deployment reported"
+                    if incident.recent_deployment
+                    else None
+                ),
+            )
+        except HindsightServiceError as error:
+            recall_result = {"results": [], "source_facts": {}}
+            hindsight_status = "unavailable"
+            hindsight_error = str(error)
+    else:
         recall_result = {"results": [], "source_facts": {}}
-        hindsight_status = "unavailable"
-        hindsight_error = str(error)
 
     recall_result = _as_mapping(recall_result)
     memories = [
         _as_mapping(memory)
         for memory in (recall_result.get("results") or [])
-        if isinstance(memory, Mapping)
+        if isinstance(memory, Mapping) and _memory_identifier(memory) is not None
     ]
     source_facts = _as_mapping(recall_result.get("source_facts"))
     decisions: list[MemoryDecision] = [
@@ -112,6 +127,8 @@ def investigate_existing_incident(
 
     accepted_facts: dict[str, Mapping[str, Any]] = {}
     for fact_id, raw_fact in source_facts.items():
+        if not str(fact_id).strip():
+            continue
         fact = _as_mapping(raw_fact)
         decision = evaluate_memory_relevance(
             incident_payload, {**fact, "id": str(fact_id)}
@@ -127,9 +144,13 @@ def investigate_existing_incident(
     investigation_provider = provider or get_investigation_provider(
         settings.llm_provider
     )
-    provider_result = investigation_provider.investigate(
-        incident_payload, accepted_memories, relevant_evidence
-    )
+    try:
+        provider_result = investigation_provider.investigate(
+            incident_payload, accepted_memories, relevant_evidence
+        )
+    except InvestigationProviderError:
+        db.rollback()
+        raise
     provider_result = InvestigationResponse.model_validate(
         provider_result.model_dump()
     )
@@ -165,10 +186,17 @@ def investigate_existing_incident(
         reference.source_id: reference for reference in result.source_references
     }
     raw_records = {
-        str(memory.get("id") or memory.get("document_id") or memory.get("memory_id") or "unknown"): memory
+        _memory_identifier(memory): memory
         for memory in memories
     }
-    raw_records.update({str(fact_id): _as_mapping(fact) for fact_id, fact in source_facts.items()})
+    raw_records = {
+        source_id: record
+        for source_id, record in raw_records.items()
+        if source_id is not None
+    }
+    raw_records.update(
+        {str(fact_id): _as_mapping(fact) for fact_id, fact in source_facts.items()}
+    )
     decision_by_id = {decision.memory_id: decision for decision in decisions}
     for source_id, record in raw_records.items():
         decision = decision_by_id.get(source_id)
@@ -181,14 +209,14 @@ def investigate_existing_incident(
         uri = (
             reference.reference
             if reference
-            else f"hindsight://memory/{source_id}"
+            else str(record.get("source_uri") or "")
         )
         text = str(record.get("text") or record.get("content") or "")
         db.add(
             EvidenceReference(
                 investigation_id=investigation.id,
                 evidence_type=EvidenceType.OTHER,
-                reference_uri=uri,
+                reference_uri=uri or None,
                 title=title[:300],
                 excerpt=text or None,
                 relevance_reason=(

@@ -81,6 +81,10 @@ def init_db(database_engine: Engine = engine) -> None:
             "engineer_feedback": {
                 "time_to_resolve_minutes": "INTEGER",
             },
+            "incidents": {
+                "deployment_id": "VARCHAR(200)",
+                "deployment_context": "TEXT",
+            },
         }
         with database_engine.connect() as connection:
             existing_columns = {

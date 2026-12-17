@@ -63,21 +63,33 @@ class FallbackInvestigationProvider(InvestigationProvider):
             for evidence in relevant_evidence
             if evidence.record_type in (None, "incident")
         ]
-        accepted_memories = [
-            DisplayedMemory(
-                memory_id=str(
-                    memory.get("id")
-                    or memory.get("document_id")
-                    or memory.get("memory_id")
-                    or "unknown"
+        accepted_memories = []
+        for memory in retrieved_memories:
+            memory_id = next(
+                (
+                    str(memory[key]).strip()
+                    for key in ("id", "document_id", "memory_id")
+                    if memory.get(key) is not None and str(memory[key]).strip()
                 ),
-                text=str(memory.get("text") or memory.get("content") or ""),
-                source_reference=(
-                    f"hindsight://memory/{memory.get('id') or memory.get('document_id') or 'unknown'}"
-                ),
+                None,
             )
-            for memory in retrieved_memories
-        ]
+            if memory_id is None:
+                continue
+            metadata = memory.get("metadata")
+            metadata = metadata if isinstance(metadata, Mapping) else {}
+            source_reference = (
+                memory.get("source_uri")
+                or memory.get("source_reference")
+                or metadata.get("source_uri")
+                or ""
+            )
+            accepted_memories.append(
+                DisplayedMemory(
+                    memory_id=memory_id,
+                    text=str(memory.get("text") or memory.get("content") or ""),
+                    source_reference=str(source_reference),
+                )
+            )
         missing = missing_incident_information(incident)
         if not relevant_evidence:
             missing.append("No relevant historical evidence was available.")
@@ -104,9 +116,25 @@ class FallbackInvestigationProvider(InvestigationProvider):
 
 
 def get_investigation_provider(provider_name: str) -> InvestigationProvider:
-    if provider_name.strip().casefold() != "fallback":
-        raise ValueError(
-            f"Unsupported investigation provider '{provider_name}'. "
-            "Only LLM_PROVIDER=fallback is configured."
+    normalized = provider_name.strip().casefold()
+    if normalized == "fallback":
+        return FallbackInvestigationProvider()
+    if normalized == "groq":
+        from app.services.groq_provider import GroqInvestigationProvider
+
+        from app.core.config import settings
+
+        api_key = (
+            settings.groq_api_key.get_secret_value()
+            if settings.groq_api_key is not None
+            else ""
         )
-    return FallbackInvestigationProvider()
+        return GroqInvestigationProvider(
+            api_key=api_key,
+            primary_model=settings.groq_primary_model,
+            fallback_model=settings.groq_fallback_model,
+        )
+    raise ValueError(
+        f"Unsupported investigation provider '{provider_name}'. "
+        "Supported providers are fallback and groq."
+    )

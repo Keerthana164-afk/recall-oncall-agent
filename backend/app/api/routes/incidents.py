@@ -9,7 +9,10 @@ from app.services.investigation_service import (
     get_investigation_result,
     investigate_incident,
 )
-from app.services.provider_interface import InvestigationResponse
+from app.services.provider_interface import (
+    InvestigationProviderError,
+    InvestigationResponse,
+)
 
 router = APIRouter(prefix="/incidents")
 
@@ -25,6 +28,11 @@ def create_investigation(
 ) -> InvestigationResponse:
     try:
         return investigate_incident(db, incident)
+    except InvestigationProviderError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(error),
+        ) from error
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(

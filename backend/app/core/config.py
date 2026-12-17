@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = "sqlite:///./recall.db"
     llm_provider: str = "fallback"
+    groq_api_key: SecretStr | None = None
+    groq_primary_model: str = "openai/gpt-oss-120b"
+    groq_fallback_model: str = "openai/gpt-oss-20b"
     hindsight_api_key: SecretStr | None = None
     hindsight_base_url: str | None = None
     hindsight_bank_id: str | None = None

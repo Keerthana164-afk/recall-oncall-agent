@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.database import create_database_engine, get_db, init_db
 from app.main import app
 from app.services.hindsight_service import HindsightServiceError
+from app.services.provider_interface import InvestigationProviderError
 
 
 async def _request(
@@ -263,6 +264,70 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 422)
         self.assertEqual(invalid["error"]["code"], "VALIDATION_ERROR")
+
+    def test_memory_off_investigation_does_not_call_hindsight_recall(self) -> None:
+        with patch(
+            "app.api.incidents.retain_incident",
+            return_value={"success": True, "retained": True, "items_count": 1},
+        ):
+            status, created, _ = self.request(
+                "POST",
+                "/api/incidents",
+                {
+                    "incident_id": "API-MEMORY-OFF",
+                    "service_name": "payments",
+                    "description": "Synthetic test incident",
+                    "severity": "high",
+                },
+            )
+        self.assertEqual(status, 201)
+        with patch(
+            "app.services.investigation_service.hindsight_service.recall_incidents"
+        ) as recall:
+            status, result, _ = self.request(
+                "POST",
+                "/api/incidents/API-MEMORY-OFF/investigate?memory_enabled=false",
+            )
+
+        self.assertEqual(status, 201)
+        self.assertEqual(result["data"]["hindsight_status"], "disabled")
+        self.assertEqual(result["data"]["accepted_memories"], [])
+        self.assertEqual(result["data"]["source_references"], [])
+        recall.assert_not_called()
+
+    def test_groq_provider_failure_returns_clear_gateway_error(self) -> None:
+        with patch(
+            "app.api.incidents.retain_incident",
+            return_value={"success": True, "retained": True, "items_count": 1},
+        ):
+            status, _, _ = self.request(
+                "POST",
+                "/api/incidents",
+                {
+                    "incident_id": "API-GROQ-ERROR",
+                    "service_name": "payments",
+                    "description": "Synthetic provider error test",
+                    "severity": "high",
+                },
+            )
+        self.assertEqual(status, 201)
+
+        with patch(
+            "app.services.investigation_service.get_investigation_provider",
+            side_effect=InvestigationProviderError(
+                "Groq investigation failed for all configured models."
+            ),
+        ):
+            status, result, _ = self.request(
+                "POST",
+                "/api/incidents/API-GROQ-ERROR/investigate?memory_enabled=false",
+            )
+
+        self.assertEqual(status, 502)
+        self.assertIn(
+            "Groq investigation failed for all configured models.",
+            result["error"]["message"],
+        )
 
 
 if __name__ == "__main__":
