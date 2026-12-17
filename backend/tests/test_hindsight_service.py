@@ -118,6 +118,8 @@ class HindsightServiceTests(unittest.TestCase):
             "feedback_type": FeedbackType.FIX_SUCCEEDED,
             "confirmed_by": "on-call",
             "comments": "Verified metrics after deployment.",
+            "confirmed_root_cause": "Worker saturation",
+            "time_to_resolve_minutes": 27,
             "fix_attempt_id": "attempt-7",
         }
 
@@ -125,6 +127,13 @@ class HindsightServiceTests(unittest.TestCase):
 
         self.assertTrue(result["retained"])
         self.assertIn("engineer-confirmed", self.client.retain.call_args.kwargs["tags"])
+        self.assertEqual(
+            self.client.retain.call_args.kwargs["document_id"],
+            "INC-42:fix:attempt-7:succeeded",
+        )
+        self.assertEqual(
+            self.client.retain.call_args.kwargs["update_mode"], "replace"
+        )
         attempt["status"] = FixAttemptStatus.INCONCLUSIVE
         with self.assertRaisesRegex(ValueError, "Only a succeeded"):
             service.retain_successful_fix(incident, attempt, confirmation)
@@ -145,6 +154,8 @@ class HindsightServiceTests(unittest.TestCase):
                 {
                     "feedback_type": "fix_succeeded",
                     "confirmed_by": "on-call",
+                    "confirmed_root_cause": "Worker saturation",
+                    "time_to_resolve_minutes": 27,
                     "fix_attempt_id": "different-attempt",
                 },
             )
@@ -154,15 +165,32 @@ class HindsightServiceTests(unittest.TestCase):
         result = service.retain_failed_fix(
             {"incident_id": "INC-42", "service_name": "payments"},
             {
+                "id": "attempt-failed",
                 "status": FixAttemptStatus.FAILED,
                 "proposed_fix": "Roll back deployment",
                 "outcome": "Error rate remained elevated.",
+            },
+            {
+                "feedback_type": FeedbackType.FIX_FAILED,
+                "confirmed_by": "on-call",
+                "comments": "Queue depth continued rising.",
             },
         )
 
         self.assertTrue(result["retained"])
         payload = json.loads(self.client.retain.call_args.kwargs["content"])
         self.assertEqual(payload["why_it_failed"], "Error rate remained elevated.")
+        self.assertEqual(
+            payload["engineer_observations"]["comments"],
+            "Queue depth continued rising.",
+        )
+        self.assertEqual(
+            self.client.retain.call_args.kwargs["document_id"],
+            "INC-42:fix:attempt-failed:failed",
+        )
+        self.assertEqual(
+            self.client.retain.call_args.kwargs["update_mode"], "replace"
+        )
         with self.assertRaisesRegex(ValueError, "Only a failed"):
             service.retain_failed_fix(
                 {"incident_id": "INC-42", "service_name": "payments"},

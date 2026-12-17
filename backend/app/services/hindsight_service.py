@@ -9,6 +9,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from aiohttp import ClientError
 from dotenv import load_dotenv
 from hindsight_client import Hindsight
 from hindsight_client_api.exceptions import ApiException
@@ -103,6 +104,10 @@ def _call_sdk(method: Any, *args: Any, bank_operation: bool = False, **kwargs: A
         return method(*args, **kwargs)
     except ApiException as error:
         raise _translate_api_error(error, bank_operation=bank_operation) from error
+    except ClientError as error:
+        raise HindsightServiceError(
+            "Hindsight request failed because the service could not be reached."
+        ) from error
 
 
 def _value(record: Any, key: str, default: Any = None) -> Any:
@@ -131,6 +136,12 @@ def _required_text(record: Any, key: str) -> str:
     if value is None or not str(value).strip():
         raise ValueError(f"{key} must be provided.")
     return str(_plain_value(value)).strip()
+
+
+def _fix_document_id(incident: Any, fix_attempt: Any, outcome: str) -> str:
+    incident_id = _required_text(incident, "incident_id")
+    attempt_id = _required_text(fix_attempt, "id")
+    return f"{incident_id}:fix:{attempt_id}:{outcome}"
 
 
 def _incident_payload(incident: Any) -> dict[str, Any]:
@@ -246,6 +257,19 @@ def retain_successful_fix(
     if _plain_value(_value(engineer_feedback, "feedback_type")) != FeedbackType.FIX_SUCCEEDED.value:
         raise ValueError("Engineer feedback must confirm that this fix succeeded.")
     confirmed_by = _required_text(engineer_feedback, "confirmed_by")
+    confirmed_root_cause = _required_text(
+        engineer_feedback, "confirmed_root_cause"
+    )
+    _required_text(fix_attempt, "outcome")
+    time_to_resolve_minutes = _value(
+        engineer_feedback, "time_to_resolve_minutes"
+    )
+    if (
+        not isinstance(time_to_resolve_minutes, int)
+        or isinstance(time_to_resolve_minutes, bool)
+        or time_to_resolve_minutes < 0
+    ):
+        raise ValueError("A non-negative time to resolve is required.")
     fix_attempt_id = _value(fix_attempt, "id")
     feedback_attempt_id = _value(engineer_feedback, "fix_attempt_id")
     if (
@@ -268,7 +292,8 @@ def retain_successful_fix(
         "engineer_confirmation": {
             "confirmed_by": confirmed_by,
             "comments": _value(engineer_feedback, "comments"),
-            "confirmed_root_cause": _value(engineer_feedback, "confirmed_root_cause"),
+            "confirmed_root_cause": confirmed_root_cause,
+            "time_to_resolve_minutes": time_to_resolve_minutes,
         },
     }
     response = _call_sdk(
@@ -276,20 +301,26 @@ def retain_successful_fix(
         bank_id=_get_bank_id(),
         content=json.dumps(payload, sort_keys=True, default=_json_default),
         context=f"Engineer-confirmed successful resolution for service {service_name}.",
-        document_id=incident_id,
+        document_id=_fix_document_id(incident, fix_attempt, "succeeded"),
         metadata={
             "incident_id": incident_id,
             "service_name": service_name,
             "record_type": "successful_fix",
             "confirmed_by": confirmed_by,
+            "fix_attempt_id": str(fix_attempt_id),
         },
         tags=["recall", "incident", "successful-fix", "engineer-confirmed"],
+        update_mode="replace",
         bank_operation=True,
     )
     return _retain_result(response)
 
 
-def retain_failed_fix(incident: Any, fix_attempt: Any) -> dict[str, Any]:
+def retain_failed_fix(
+    incident: Any,
+    fix_attempt: Any,
+    engineer_feedback: Any | None = None,
+) -> dict[str, Any]:
     """Retain a failed troubleshooting attempt and its observed failure reason."""
     from app.models.incident import FixAttemptStatus
 
@@ -298,6 +329,11 @@ def retain_failed_fix(incident: Any, fix_attempt: Any) -> dict[str, Any]:
     failure_reason = _required_text(fix_attempt, "outcome")
     incident_id = _required_text(incident, "incident_id")
     service_name = _required_text(incident, "service_name")
+    if engineer_feedback is not None and (
+        _plain_value(_value(engineer_feedback, "feedback_type"))
+        != "fix_failed"
+    ):
+        raise ValueError("Engineer feedback must confirm that this fix failed.")
     payload = {
         "record_type": "failed_troubleshooting_attempt",
         "incident": _incident_payload(incident),
@@ -308,18 +344,25 @@ def retain_failed_fix(incident: Any, fix_attempt: Any) -> dict[str, Any]:
         },
         "why_it_failed": failure_reason,
     }
+    if engineer_feedback is not None:
+        payload["engineer_observations"] = {
+            "comments": _value(engineer_feedback, "comments"),
+            "reported_by": _value(engineer_feedback, "confirmed_by"),
+        }
     response = _call_sdk(
         _get_client().retain,
         bank_id=_get_bank_id(),
         content=json.dumps(payload, sort_keys=True, default=_json_default),
         context=f"Unsuccessful troubleshooting attempt for service {service_name}.",
-        document_id=incident_id,
+        document_id=_fix_document_id(incident, fix_attempt, "failed"),
         metadata={
             "incident_id": incident_id,
             "service_name": service_name,
             "record_type": "failed_fix",
+            "fix_attempt_id": str(_value(fix_attempt, "id")),
         },
         tags=["recall", "incident", "failed-fix"],
+        update_mode="replace",
         bank_operation=True,
     )
     return _retain_result(response)

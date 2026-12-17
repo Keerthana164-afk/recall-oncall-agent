@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_name: str = "RECALL API"
     app_env: str = "development"
     database_url: str = "sqlite:///./recall.db"
+    llm_provider: str = "fallback"
     hindsight_api_key: SecretStr | None = None
     hindsight_base_url: str | None = None
     hindsight_bank_id: str | None = None

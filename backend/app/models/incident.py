@@ -143,6 +143,10 @@ class Investigation(Base):
     ai_hypotheses: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
     )
+    result_data: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    triggered_by_fix_attempt_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), unique=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), nullable=False, default=utc_now
     )
@@ -253,6 +257,7 @@ class Feedback(Base):
         enum_column(FeedbackType, "feedback_type"), nullable=False
     )
     confirmed_root_cause: Mapped[str | None] = mapped_column(Text)
+    time_to_resolve_minutes: Mapped[int | None] = mapped_column()
     comments: Mapped[str] = mapped_column(Text, nullable=False)
     confirmed_by: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -261,6 +266,20 @@ class Feedback(Base):
 
     investigation: Mapped[Investigation] = relationship(back_populates="feedback")
     fix_attempt: Mapped[FixAttempt | None] = relationship(back_populates="feedback")
+
+
+class HindsightSubmission(Base):
+    __tablename__ = "hindsight_submissions"
+
+    fix_attempt_id: Mapped[UUID] = mapped_column(
+        ForeignKey("fix_attempts.id", ondelete="RESTRICT"), primary_key=True
+    )
+    retention_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    retention_error: Mapped[str | None] = mapped_column(Text)
+    retention_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    followup_investigation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="RESTRICT")
+    )
 
 
 class IncidentTimelineEvent(Base):

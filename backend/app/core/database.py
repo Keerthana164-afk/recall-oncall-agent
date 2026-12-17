@@ -73,6 +73,38 @@ def init_db(database_engine: Engine = engine) -> None:
 
     Base.metadata.create_all(bind=database_engine)
     if database_engine.dialect.name == "sqlite":
+        additive_columns = {
+            "investigations": {
+                "result_data": "JSON",
+                "triggered_by_fix_attempt_id": "CHAR(32)",
+            },
+            "engineer_feedback": {
+                "time_to_resolve_minutes": "INTEGER",
+            },
+        }
+        with database_engine.connect() as connection:
+            existing_columns = {
+                table: {
+                    column["name"]
+                    for column in database_engine.dialect.get_columns(
+                        connection, table
+                    )
+                }
+                for table in additive_columns
+            }
+        with database_engine.begin() as connection:
+            for table, columns in additive_columns.items():
+                for column, column_type in columns.items():
+                    if column not in existing_columns[table]:
+                        connection.exec_driver_sql(
+                            f"ALTER TABLE {table} ADD COLUMN {column} {column_type}"
+                        )
+            connection.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS "
+                "ix_investigations_triggered_by_fix_attempt_id "
+                "ON investigations (triggered_by_fix_attempt_id)"
+            )
+    if database_engine.dialect.name == "sqlite":
         with database_engine.begin() as connection:
             for table in ("fix_attempts", "engineer_feedback"):
                 for operation in ("UPDATE", "DELETE"):
